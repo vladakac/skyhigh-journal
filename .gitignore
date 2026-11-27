@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dev-dist/
+.wrangler/
+.env.local
+.dev.vars
+.claude/settings.local.json
+*.ex4
+*.log
