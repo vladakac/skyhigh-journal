@@ -77,7 +77,7 @@ export default function Dashboard() {
           <EquityChart points={curve} currency={currency} />
         </Card>
         <Card title="Kalendar">
-          <PnlCalendar trades={visibleTrades} currency={currency} />
+          <PnlCalendar trades={visibleTrades} currency={currency} accounts={accounts} showAccount={!single} />
         </Card>
       </div>
 

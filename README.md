@@ -55,7 +55,9 @@ npm run deploy
 
 Provera: otvori `https://<projekat>.pages.dev/api/sync` u browseru. Treba da piše `{"ok":true,...}`.
 
-Svaka sledeća izmena aplikacije se objavljuje sa `npm run deploy`.
+Kako se objavljuju izmene:
+1. Izmene se prvo isprobavaju lokalno: `npm run dev` → **http://localhost:5173** (pravi podaci iz Supabase-a).
+2. Kad je sve gotovo i proveren, sledi jedan `npm run deploy` na glavni sajt i jedan commit + push na GitHub.
 
 **Napomene za ovaj računar:**
 - **Avast** presreće HTTPS, pa wrangler javlja `UNABLE_TO_VERIFY_LEAF_SIGNATURE` ili `fetch failed`. Pre wrangler komandi u terminalu pokreni `$env:NODE_USE_SYSTEM_CA = '1'`, da bi Node koristio Windows sertifikate.
