@@ -63,6 +63,7 @@ export interface Trade {
   magic: number | null;
   comment: string | null;
   setup: string | null;
+  strategy_id: string | null;
   tags: string[];
   rating: number | null;
   notes: string | null;
@@ -79,6 +80,68 @@ export interface EquitySnapshot {
   equity: number | null;
   margin: number | null;
 }
+
+export interface Strategy {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string | null;
+  archived: boolean;
+  created_at: string;
+}
+
+export interface UserSettings {
+  user_id?: string;
+  timeframes: string[];
+  default_risk_pct: number;
+}
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  timeframes: ["1m", "5m", "15m", "30m", "1h", "4h", "1D"],
+  default_risk_pct: 0.5,
+};
+
+export type BacktestOutcome = "tp" | "sl" | "be" | "manual";
+
+export const OUTCOME_LABELS: Record<BacktestOutcome, string> = {
+  tp: "TP",
+  sl: "SL",
+  be: "BE",
+  manual: "Ručno",
+};
+
+export interface BacktestTrade {
+  id: number;
+  user_id: string;
+  strategy_id: string | null;
+  source: "manual" | "tradingview";
+  symbol: string;
+  exchange: string | null;
+  timeframe: string | null;
+  direction: "long" | "short";
+  entry_time: string | null;
+  entry_price: number;
+  sl_price: number;
+  tp_price: number | null;
+  tick_size: number | null;
+  rr: number | null;
+  risk_pct: number | null;
+  status: "open" | "closed";
+  outcome: BacktestOutcome | null;
+  result_r: number | null;
+  entry_reason: string | null;
+  tp_reason: string | null;
+  notes: string | null;
+  tags: string[];
+  screenshots: string[];
+  raw: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Rezultat u procentima naloga = R × rizik % */
+export const backtestPct = (b: BacktestTrade) =>
+  b.result_r !== null && b.risk_pct !== null ? b.result_r * b.risk_pct : null;
 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number(v));
 
@@ -100,6 +163,21 @@ export function normalizeTrade(raw: Trade): Trade {
     initial_risk: num(raw.initial_risk),
     min_profit: num(raw.min_profit),
     max_profit: num(raw.max_profit),
+    tags: raw.tags ?? [],
+    screenshots: raw.screenshots ?? [],
+  };
+}
+
+export function normalizeBacktest(raw: BacktestTrade): BacktestTrade {
+  return {
+    ...raw,
+    entry_price: Number(raw.entry_price),
+    sl_price: Number(raw.sl_price),
+    tp_price: num(raw.tp_price),
+    tick_size: num(raw.tick_size),
+    rr: num(raw.rr),
+    risk_pct: num(raw.risk_pct),
+    result_r: num(raw.result_r),
     tags: raw.tags ?? [],
     screenshots: raw.screenshots ?? [],
   };

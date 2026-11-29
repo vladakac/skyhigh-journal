@@ -116,6 +116,8 @@ function SnapshotChart({ trade, currency }: { trade: Trade; currency?: string | 
 }
 
 function JournalForm({ trade, onSaved }: { trade: Trade; onSaved: (t: Trade) => void }) {
+  const { strategies } = useData();
+  const [strategyId, setStrategyId] = useState(trade.strategy_id ?? "");
   const [setup, setSetup] = useState(trade.setup ?? "");
   const [tags, setTags] = useState(trade.tags.join(", "));
   const [rating, setRating] = useState<number | null>(trade.rating);
@@ -124,6 +126,7 @@ function JournalForm({ trade, onSaved }: { trade: Trade; onSaved: (t: Trade) => 
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    setStrategyId(trade.strategy_id ?? "");
     setSetup(trade.setup ?? "");
     setTags(trade.tags.join(", "));
     setRating(trade.rating);
@@ -133,6 +136,7 @@ function JournalForm({ trade, onSaved }: { trade: Trade; onSaved: (t: Trade) => 
   async function save() {
     setBusy(true);
     const patch = {
+      strategy_id: strategyId || null,
       setup: setup.trim() || null,
       tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       rating,
@@ -149,7 +153,16 @@ function JournalForm({ trade, onSaved }: { trade: Trade; onSaved: (t: Trade) => 
 
   return (
     <Card title="Journal">
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-3">
+        <label className="text-sm">
+          <span className="text-xs text-slate-400">Strategija</span>
+          <select className={`${inputClass} mt-1`} value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
+            <option value="">– bez strategije –</option>
+            {strategies.filter((s) => !s.archived || s.id === strategyId).map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+        </label>
         <label className="text-sm">
           <span className="text-xs text-slate-400">Setup</span>
           <input className={`${inputClass} mt-1`} value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npr. London breakout" />

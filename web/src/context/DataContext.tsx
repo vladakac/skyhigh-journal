@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { normalizeAccount, normalizeTrade, type Account, type Trade } from "../lib/types";
+import {
+  DEFAULT_SETTINGS, normalizeAccount, normalizeBacktest, normalizeTrade,
+  type Account, type BacktestTrade, type Strategy, type Trade, type UserSettings,
+} from "../lib/types";
 
 interface DataState {
   session: Session | null;
@@ -19,25 +22,44 @@ interface DataState {
   patchTrade: (trade: Trade) => void;
   patchAccount: (account: Account) => void;
   removeAccount: (id: string) => void;
+  // backtest + strategije + podešavanja
+  strategies: Strategy[];
+  settings: UserSettings;
+  backtests: BacktestTrade[];
+  patchStrategy: (s: Strategy) => void;
+  removeStrategy: (id: string) => void;
+  setSettings: (s: UserSettings) => void;
+  patchBacktest: (b: BacktestTrade) => void;
+  removeBacktest: (id: number) => void;
 }
 
 const DataContext = createContext<DataState | null>(null);
 const SELECTED_KEY = "tj.selectedAccount";
 const PAGE = 1000;
 
-async function fetchAllTrades(): Promise<Trade[]> {
-  const all: Trade[] = [];
+async function fetchAll<T>(table: string, normalize: (row: T) => T): Promise<T[]> {
+  const all: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
-      .from("trades")
+      .from(table)
       .select("*")
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
-    all.push(...(data as Trade[]).map(normalizeTrade));
+    all.push(...(data as T[]).map(normalize));
     if (!data || data.length < PAGE) break;
   }
   return all;
+}
+
+/** Backtest tabele možda još nisu napravljene (migracija 0003) - tada vrati prazno */
+async function optional<T>(p: PromiseLike<T>, fallback: T): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    console.warn("Backtest podaci nisu učitani:", e);
+    return fallback;
+  }
 }
 
 function upsertById<T extends { id: string | number }>(list: T[], item: T): T[] {
@@ -56,6 +78,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedAccountId, setSelectedState] = useState<string>(() => localStorage.getItem(SELECTED_KEY) ?? "all");
+  const [strategies, setStrategies] = useState<Strategy[]>([]);
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [backtests, setBacktests] = useState<BacktestTrade[]>([]);
 
   const setSelectedAccountId = useCallback((id: string) => {
     localStorage.setItem(SELECTED_KEY, id);
@@ -78,13 +103,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const [accRes, tradeList] = await Promise.all([
+      const [accRes, tradeList, strategyList, settingsRow, backtestList] = await Promise.all([
         supabase.from("accounts").select("*").order("created_at"),
-        fetchAllTrades(),
+        fetchAll<Trade>("trades", normalizeTrade),
+        optional(
+          supabase.from("strategies").select("*").order("name")
+            .then(({ data, error }) => { if (error) throw error; return data as Strategy[]; }),
+          [] as Strategy[],
+        ),
+        optional(
+          supabase.from("user_settings").select("*").maybeSingle()
+            .then(({ data, error }) => { if (error) throw error; return data as UserSettings | null; }),
+          null,
+        ),
+        optional(fetchAll<BacktestTrade>("backtest_trades", normalizeBacktest), [] as BacktestTrade[]),
       ]);
       if (accRes.error) throw accRes.error;
       setAccounts((accRes.data as Account[]).map(normalizeAccount));
       setTrades(tradeList);
+      setStrategies(strategyList);
+      setSettings(settingsRow
+        ? { ...settingsRow, default_risk_pct: Number(settingsRow.default_risk_pct) }
+        : DEFAULT_SETTINGS);
+      setBacktests(backtestList);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -96,6 +137,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!userId) {
       setAccounts([]);
       setTrades([]);
+      setStrategies([]);
+      setSettings(DEFAULT_SETTINGS);
+      setBacktests([]);
       return;
     }
     reload();
@@ -150,6 +194,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const value: DataState = {
     session, authReady, accounts, trades, loading, error,
     selectedAccountId, setSelectedAccountId, visibleAccounts, visibleTrades, reload,
+    strategies, settings, backtests,
+    patchStrategy: (s) => setStrategies((list) => upsertById(list, s).sort((a, b) => a.name.localeCompare(b.name))),
+    removeStrategy: (id) => {
+      setStrategies((list) => list.filter((s) => s.id !== id));
+      setBacktests((list) => list.map((b) => (b.strategy_id === id ? { ...b, strategy_id: null } : b)));
+      setTrades((list) => list.map((t) => (t.strategy_id === id ? { ...t, strategy_id: null } : t)));
+    },
+    setSettings,
+    patchBacktest: (b) => setBacktests((list) => upsertById(list, normalizeBacktest(b))),
+    removeBacktest: (id) => setBacktests((list) => list.filter((b) => b.id !== id)),
     patchTrade: (t) => setTrades((list) => upsertById(list, normalizeTrade(t))),
     patchAccount: (a) => setAccounts((list) => upsertById(list, normalizeAccount(a))),
     removeAccount: (id) => {

@@ -57,12 +57,16 @@ function PnlBars({ rows, currency }: { rows: { key: string; net: number; count: 
 }
 
 export default function Stats() {
-  const { visibleTrades } = useData();
+  const { visibleTrades, strategies } = useData();
   const currency = useDisplayCurrency();
   const s = useMemo(() => computeStats(visibleTrades), [visibleTrades]);
 
   const bySymbol = useMemo(() => groupStats(visibleTrades, (t) => t.symbol), [visibleTrades]);
   const byDirection = useMemo(() => groupStats(visibleTrades, (t) => (t.type === "buy" ? "Long" : "Short")), [visibleTrades]);
+  const byStrategy = useMemo(() => {
+    const names = new Map(strategies.map((x) => [x.id, x.name]));
+    return groupStats(visibleTrades, (t) => (t.strategy_id ? names.get(t.strategy_id) ?? "?" : "(bez strategije)"));
+  }, [visibleTrades, strategies]);
   const bySetup = useMemo(() => groupStats(visibleTrades, (t) => t.setup ?? "(bez setupa)"), [visibleTrades]);
   const byTag = useMemo(() => groupStats(visibleTrades, (t) => t.tags), [visibleTrades]);
 
@@ -102,6 +106,7 @@ export default function Stats() {
         <Card title="Po satu otvaranja (lokalno vreme)"><PnlBars rows={byHour} currency={currency} /></Card>
         <Card title="Po simbolu"><GroupTable rows={bySymbol} currency={currency} /></Card>
         <Card title="Long / Short"><GroupTable rows={byDirection} currency={currency} /></Card>
+        <Card title="Po strategiji"><GroupTable rows={byStrategy} currency={currency} /></Card>
         <Card title="Po setupu"><GroupTable rows={bySetup} currency={currency} /></Card>
         <Card title="Po tagu"><GroupTable rows={byTag} currency={currency} /></Card>
       </div>

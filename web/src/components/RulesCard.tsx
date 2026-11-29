@@ -36,6 +36,11 @@ export default function RulesCard({ account, trades }: { account: Account; trade
               </div>
               <ProgressBar value={s.daily.used} tone={s.daily.used > 0.7 ? "red" : s.daily.used > 0.4 ? "amber" : "green"} />
               <div className="mt-1 text-[11px] text-slate-500">Equity ne sme ispod {fmtMoney(s.daily.floor, cur)} danas</div>
+              {s.daily.capped && (
+                <div className="mt-0.5 text-[11px] text-amber-300/80">
+                  Dnevni limit je smanjen sa {fmtMoney(s.daily.nominal, cur)} jer je dno maksimalnog gubitka bliže.
+                </div>
+              )}
             </div>
           )}
           {s.maxLoss && (

@@ -8,6 +8,9 @@ import Trades from "./pages/Trades";
 import TradeDetail from "./pages/TradeDetail";
 import Stats from "./pages/Stats";
 import Accounts from "./pages/Accounts";
+import Backtest from "./pages/Backtest";
+import BacktestForm from "./pages/BacktestForm";
+import BacktestSettings from "./pages/BacktestSettings";
 
 function Routed() {
   const { session, authReady } = useData();
@@ -21,6 +24,10 @@ function Routed() {
         <Route path="trades/:id" element={<TradeDetail />} />
         <Route path="stats" element={<Stats />} />
         <Route path="accounts" element={<Accounts />} />
+        <Route path="backtest" element={<Backtest />} />
+        <Route path="backtest/new" element={<BacktestForm key="new" />} />
+        <Route path="backtest/settings" element={<BacktestSettings />} />
+        <Route path="backtest/:id" element={<BacktestForm />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
