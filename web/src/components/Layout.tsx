@@ -8,6 +8,7 @@ const NAV = [
   { to: "/stats", label: "Statistika", icon: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
   { to: "/accounts", label: "Nalozi", icon: "M3 7h18v12H3zM3 7l2-3h14l2 3M8 13h8" },
   { to: "/backtest", label: "Backtest", icon: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3" },
+  { to: "/news", label: "Vesti", icon: "M4 5h16v14H4zM4 9h16M8 3v4M16 3v4M8 13h3M8 16h6" },
 ];
 
 function Icon({ d }: { d: string }) {

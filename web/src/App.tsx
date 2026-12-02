@@ -11,6 +11,7 @@ import Accounts from "./pages/Accounts";
 import Backtest from "./pages/Backtest";
 import BacktestForm from "./pages/BacktestForm";
 import BacktestSettings from "./pages/BacktestSettings";
+import News from "./pages/News";
 
 function Routed() {
   const { session, authReady } = useData();
@@ -28,6 +29,7 @@ function Routed() {
         <Route path="backtest/new" element={<BacktestForm key="new" />} />
         <Route path="backtest/settings" element={<BacktestSettings />} />
         <Route path="backtest/:id" element={<BacktestForm />} />
+        <Route path="news" element={<News />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

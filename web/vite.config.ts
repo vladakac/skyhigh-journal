@@ -1,10 +1,41 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * Samo za lokalni razvoj: /api/calendar kao na Cloudflare-u (functions/api/calendar.ts),
+ * jer Vite dev server ne pokreće Cloudflare funkcije. Keš 30 min u memoriji.
+ */
+function localCalendarApi(): Plugin {
+  let cache: { at: number; body: string } | null = null;
+  return {
+    name: "local-calendar-api",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/api/calendar", async (_req, res) => {
+        try {
+          if (!cache || Date.now() - cache.at > 30 * 60_000) {
+            const r = await fetch("https://nfs.faireconomy.media/ff_calendar_thisweek.json");
+            if (!r.ok) throw new Error(`feed_${r.status}`);
+            const events = await r.json();
+            cache = { at: Date.now(), body: JSON.stringify({ ok: true, fetchedAt: new Date().toISOString(), events }) };
+          }
+          res.setHeader("Content-Type", "application/json");
+          res.end(cache.body);
+        } catch (e) {
+          res.statusCode = 502;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+    },
+  };
+}
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   plugins: [
+    localCalendarApi(),
     react(),
     tailwindcss(),
     VitePWA({
