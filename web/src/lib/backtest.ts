@@ -1,5 +1,5 @@
-import { backtestPct, type BacktestOutcome, type BacktestTrade } from "./types";
-import { roundPrice } from "./instrument";
+import { backtestPct, type BacktestOutcome, type BacktestTrade } from "./types.ts";
+import { roundPrice } from "./instrument.ts";
 
 /** R:R iz cena; null ako cene nisu smislene */
 export function computeRR(entry: number, sl: number, tp: number | null): number | null {
@@ -28,6 +28,59 @@ export function resultR(outcome: BacktestOutcome | null, rr: number | null, manu
   }
 }
 
+export interface BtPartial {
+  r: number;   // na kom R je deo zatvoren
+  pct: number; // koliki % pozicije
+}
+
+export interface BtResultPart {
+  label: string;
+  pct: number;
+  r: number;
+  contribution: number; // pct/100 * r
+}
+
+export interface BtResult {
+  /** ukupan ostvaren R; null dok je trejd otvoren */
+  total: number | null;
+  /** već ostvareno partialima (važi i dok je trejd otvoren) */
+  realized: number;
+  restPct: number;
+  parts: BtResultPart[];
+  error: string | null;
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Ostvaren R sa partialima: svaki deo doprinosi (procenat pozicije × R na kom je zatvoren).
+ * Npr. 50% na 3R + ostatak 50% na 5R = 1,5R + 2,5R = 4R.
+ * Ostatak pozicije (100% - partiali) se zatvara po ishodu: TP = R:R, SL = -1, BE = 0, ručno = upisan R.
+ */
+export function backtestResult(
+  partials: BtPartial[], outcome: BacktestOutcome | null, rr: number | null, manualR: number | null,
+): BtResult {
+  const used = partials.reduce((s, p) => s + p.pct, 0);
+  let error: string | null = null;
+  if (partials.some((p) => !Number.isFinite(p.r) || !Number.isFinite(p.pct) || p.pct <= 0)) error = "Svaki partial mora imati R i procenat veći od 0.";
+  else if (used > 100) error = `Partiali zajedno imaju ${round2(used)}%, a ne smeju preko 100%.`;
+
+  const parts: BtResultPart[] = partials.map((p, i) => ({
+    label: `Partial ${i + 1}`, pct: p.pct, r: p.r, contribution: round2((p.pct / 100) * p.r),
+  }));
+  const realized = round2(parts.reduce((s, p) => s + p.contribution, 0));
+  const restPct = Math.max(0, round2(100 - used));
+  if (error || outcome === null) return { total: null, realized, restPct, parts, error };
+
+  // ceo trejd zatvoren partialima -> ishod ostatka nije bitan
+  if (restPct > 0) {
+    const restR = resultR(outcome, rr, manualR);
+    if (restR === null) return { total: null, realized, restPct, parts, error: outcome === "tp" ? "Za TP je potreban TP (R:R)." : "Upiši R na kom je zatvoren ostatak." };
+    parts.push({ label: "Ostatak", pct: restPct, r: restR, contribution: round2((restPct / 100) * restR) });
+  }
+  return { total: round2(parts.reduce((s, p) => s + p.contribution, 0)), realized, restPct, parts, error: null };
+}
+
 export interface BtStats {
   total: number;
   open: number;
@@ -45,6 +98,9 @@ export interface BtStats {
   maxDrawdownR: number;
   maxLossStreak: number;
   maxWinStreak: number;
+  /** prosečan max R (koliko trejdovi najdalje otrče), samo trejdovi sa upisanim max R */
+  avgMaxR: number | null;
+  maxRCount: number;
 }
 
 const byEntry = (a: BacktestTrade, b: BacktestTrade) =>
@@ -70,6 +126,7 @@ export function computeBtStats(list: BacktestTrade[]): BtStats {
     maxDd = Math.max(maxDd, peak - cum);
   }
   const planned = list.filter((b) => b.rr !== null);
+  const withMax = list.filter((b) => b.max_r !== null);
   const decided = wins + losses;
   return {
     total: list.length,
@@ -86,6 +143,8 @@ export function computeBtStats(list: BacktestTrade[]): BtStats {
     maxDrawdownR: roundPrice(maxDd),
     maxLossStreak: maxLoss,
     maxWinStreak: maxWin,
+    avgMaxR: withMax.length ? withMax.reduce((s, b) => s + b.max_r!, 0) / withMax.length : null,
+    maxRCount: withMax.length,
   };
 }
 

@@ -24,7 +24,7 @@ function balanceCurve(trades: Trade[]): CurvePoint[] {
 }
 
 export default function Dashboard() {
-  const { accounts, visibleAccounts, visibleTrades, selectedAccountId, loading } = useData();
+  const { accounts, visibleAccounts, visibleTrades, visibleLegs, selectedAccountId, loading } = useData();
   const currency = useDisplayCurrency();
   const stats = useMemo(() => computeStats(visibleTrades), [visibleTrades]);
   const single = selectedAccountId !== "all";
@@ -92,7 +92,7 @@ export default function Dashboard() {
           )) : <Empty>Nema zatvorenih trejdova.</Empty>}
         </Card>
         <div className="space-y-4">
-          {visibleAccounts.map((a) => <RulesCard key={a.id} account={a} trades={visibleTrades} />)}
+          {visibleAccounts.map((a) => <RulesCard key={a.id} account={a} trades={visibleLegs} />)}
         </div>
       </div>
     </div>

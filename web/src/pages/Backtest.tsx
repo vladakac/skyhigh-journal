@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useData } from "../context/DataContext";
 import { supabase } from "../lib/supabase";
-import { computeBtStats, fmtRValue, groupBt, rCurve, type BtStats } from "../lib/backtest";
+import { backtestResult, computeBtStats, fmtRValue, groupBt, rCurve, type BtStats } from "../lib/backtest";
 import { sortTimeframes } from "../lib/instrument";
 import { backtestPct, OUTCOME_LABELS, type BacktestOutcome, type BacktestTrade } from "../lib/types";
 import { capitalizeFirst, fmtDateTime, fmtNum, fmtPct, localDayKey, trejdova } from "../lib/format";
@@ -27,6 +27,8 @@ function BtRow({ b, strategyName, onQuick }: {
           {b.rr !== null && <span className="text-xs text-slate-500">1:{fmtNum(b.rr)}</span>}
           {b.outcome ? <Badge tone={b.outcome === "tp" ? "green" : b.outcome === "sl" ? "red" : "slate"}>{OUTCOME_LABELS[b.outcome]}</Badge>
             : <Badge tone="amber">otvoren</Badge>}
+          {b.partials.length > 0 && <span className="text-xs text-sky-300" title={b.partials.map((p) => `${p.pct}% na ${p.r}R`).join(", ")}>{b.partials.length}× partial</span>}
+          {b.max_r !== null && <span className="text-xs text-slate-500" title="Koliko je trejd najdalje otišao">max {fmtNum(b.max_r)}R</span>}
           {b.screenshots.length > 0 && <span className="text-xs text-slate-500" title="Ima slike">🖼</span>}
         </div>
         <div className="mt-0.5 truncate text-xs text-slate-500">
@@ -104,6 +106,8 @@ function StatsKpis({ s }: { s: BtStats }) {
       <Kpi label="Max drawdown" value={s.maxDrawdownR ? `-${fmtNum(s.maxDrawdownR)}R` : "0R"} />
       <Kpi label="Najduži niz gubitaka" value={s.maxLossStreak} />
       <Kpi label="Najduži niz dobitaka" value={s.maxWinStreak} />
+      <Kpi label="Prosečan max R" value={s.avgMaxR !== null ? `${fmtNum(s.avgMaxR)}R` : "–"}
+        sub={s.avgMaxR !== null ? `koliko trejdovi otrče · ${s.maxRCount} trejd.` : "upiši Max R u trejdovima"} />
     </div>
   );
 }
@@ -182,9 +186,12 @@ export default function Backtest() {
   const byTf = useMemo(() => groupBt(filtered, (b) => b.timeframe), [filtered]);
   const byDir = useMemo(() => groupBt(filtered, (b) => (b.direction === "long" ? "Long" : "Short")), [filtered]);
   const byDay = useMemo(() => groupBt(filtered, (b) => (b.entry_time ? WEEKDAYS[new Date(b.entry_time).getDay()] : null)), [filtered]);
+  const byPartial = useMemo(() => groupBt(filtered, (b) => (b.partials.length ? "Sa partialom" : "Bez partiala")), [filtered]);
 
   async function quickOutcome(b: BacktestTrade, o: BacktestOutcome) {
-    const r = o === "tp" ? b.rr : o === "sl" ? -1 : 0;
+    const res = backtestResult(b.partials, o, b.rr, null);
+    if (res.total === null) return alert(res.error ?? "Rezultat ne može da se izračuna.");
+    const r = res.total;
     const { data, error } = await supabase.from("backtest_trades")
       .update({ status: "closed", outcome: o, result_r: r, updated_at: new Date().toISOString() })
       .eq("id", b.id).select().single();
@@ -276,6 +283,7 @@ export default function Backtest() {
             <GroupTable title="Po timeframe-u" rows={byTf} />
             <GroupTable title="Long / Short" rows={byDir} />
             <GroupTable title="Po danu u nedelji (ulaz)" rows={byDay} />
+            <GroupTable title="Sa partialom / bez" rows={byPartial} />
           </div>
         </div>
       )}

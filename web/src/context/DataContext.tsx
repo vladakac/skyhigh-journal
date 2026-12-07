@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS, normalizeAccount, normalizeBacktest, normalizeTrade,
   type Account, type BacktestTrade, type Strategy, type Trade, type UserSettings,
 } from "../lib/types";
+import { buildPositions } from "../lib/positions";
 
 interface DataState {
   session: Session | null;
@@ -19,7 +20,12 @@ interface DataState {
   setSelectedAccountId: (id: string) => void;
   /** nalozi i trejdovi po izabranom filteru */
   visibleAccounts: Account[];
+  /** pozicije (MT4 partiali spojeni u jednu) za izabrane naloge: za liste, statistiku i kalendar */
   visibleTrades: Trade[];
+  /** pojedinačni MT4 tiketi za izabrane naloge (za pravila naloga: dnevni gubitak po danu zatvaranja) */
+  visibleLegs: Trade[];
+  /** sve pozicije, svi nalozi */
+  positions: Trade[];
   reload: () => Promise<void>;
   patchTrade: (trade: Trade) => void;
   patchAccount: (account: Account) => void;
@@ -183,10 +189,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     () => (selectedAccountId === "all" ? accounts : accounts.filter((a) => a.id === selectedAccountId)),
     [accounts, selectedAccountId],
   );
-  const visibleTrades = useMemo(() => {
-    const ids = new Set(visibleAccounts.map((a) => a.id));
-    return trades.filter((t) => ids.has(t.account_id));
-  }, [trades, visibleAccounts]);
+  const positions = useMemo(() => buildPositions(trades), [trades]);
+  const visibleIds = useMemo(() => new Set(visibleAccounts.map((a) => a.id)), [visibleAccounts]);
+  const visibleTrades = useMemo(() => positions.filter((t) => visibleIds.has(t.account_id)), [positions, visibleIds]);
+  const visibleLegs = useMemo(() => trades.filter((t) => visibleIds.has(t.account_id)), [trades, visibleIds]);
 
   // ako izabrani nalog više ne postoji, vrati na "svi"
   useEffect(() => {
@@ -197,7 +203,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const value: DataState = {
     session, authReady, accounts, trades, loading, ready, error,
-    selectedAccountId, setSelectedAccountId, visibleAccounts, visibleTrades, reload,
+    selectedAccountId, setSelectedAccountId, visibleAccounts, visibleTrades, visibleLegs, positions, reload,
     strategies, settings, backtests,
     patchStrategy: (s) => setStrategies((list) => upsertById(list, s).sort((a, b) => a.name.localeCompare(b.name))),
     removeStrategy: (id) => {

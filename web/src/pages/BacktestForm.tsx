@@ -4,7 +4,7 @@ import { useData } from "../context/DataContext";
 import { supabase } from "../lib/supabase";
 import { parseTvPosition } from "../lib/tvclip";
 import { distance, normalizeTimeframe, roundPrice, sortTimeframes } from "../lib/instrument";
-import { computeRR, fmtRValue, priceWarning, resultR } from "../lib/backtest";
+import { backtestResult, computeRR, fmtRValue, priceWarning } from "../lib/backtest";
 import { compressImage, extractUrl, isLink } from "../lib/images";
 import { OUTCOME_LABELS, type BacktestOutcome, type BacktestTrade } from "../lib/types";
 import { fmtNum } from "../lib/format";
@@ -25,6 +25,8 @@ interface FormState {
   strategyId: string;
   outcome: BacktestOutcome | "open";
   manualR: string;
+  partials: { r: string; pct: string }[];
+  maxR: string;
   entryReason: string;
   tpReason: string;
   notes: string;
@@ -46,11 +48,21 @@ function emptyForm(defaults: Partial<FormState> = {}): FormState {
     symbol: "", exchange: "", timeframe: "", direction: "long",
     entryTime: toLocalInput(new Date()),
     entry: "", sl: "", tp: "", tickSize: "",
-    riskPct: "", strategyId: "", outcome: "open", manualR: "",
+    riskPct: "", strategyId: "", outcome: "open", manualR: "", partials: [], maxR: "",
     entryReason: "", tpReason: "", notes: "", tags: "",
     source: "manual", raw: null,
     ...defaults,
   };
+}
+
+/** Za ručno zatvoren trejd: R na kom je zatvoren ostatak, izveden iz ukupnog R i partiala */
+function manualRestR(b: BacktestTrade): string {
+  if (b.outcome !== "manual" || b.result_r === null) return "";
+  const used = b.partials.reduce((s, p) => s + p.pct, 0);
+  const realized = b.partials.reduce((s, p) => s + (p.pct / 100) * p.r, 0);
+  const rest = 100 - used;
+  if (rest <= 0) return "";
+  return String(Math.round(((b.result_r - realized) / (rest / 100)) * 100) / 100);
 }
 
 function fromTrade(b: BacktestTrade): FormState {
@@ -67,7 +79,9 @@ function fromTrade(b: BacktestTrade): FormState {
     riskPct: b.risk_pct !== null ? String(b.risk_pct) : "",
     strategyId: b.strategy_id ?? "",
     outcome: b.outcome ?? "open",
-    manualR: b.outcome === "manual" && b.result_r !== null ? String(b.result_r) : "",
+    manualR: manualRestR(b),
+    partials: b.partials.map((p) => ({ r: String(p.r), pct: String(p.pct) })),
+    maxR: b.max_r !== null ? String(b.max_r) : "",
     entryReason: b.entry_reason ?? "",
     tpReason: b.tp_reason ?? "",
     notes: b.notes ?? "",
@@ -131,7 +145,11 @@ export default function BacktestForm() {
   const tpDist = entry !== null && tp !== null && form.symbol ? distance(form.symbol, entry, tp, tick) : null;
   const warning = entry !== null && sl !== null ? priceWarning(form.direction, entry, sl, tp) : null;
   const outcome = form.outcome === "open" ? null : form.outcome;
-  const r = resultR(outcome, rr, num(form.manualR));
+  const partialList = form.partials
+    .filter((p) => p.r.trim() !== "" || p.pct.trim() !== "")
+    .map((p) => ({ r: num(p.r) ?? NaN, pct: num(p.pct) ?? NaN }));
+  const result = backtestResult(partialList, outcome, rr, num(form.manualR));
+  const r = result.total;
   const risk = num(form.riskPct);
   const pct = r !== null && risk !== null ? r * risk : null;
 
@@ -201,7 +219,15 @@ export default function BacktestForm() {
       setNotice({ tone: "err", text: "Potrebni su bar simbol, ulaz i SL." });
       return;
     }
-    if (form.outcome === "manual" && num(form.manualR) === null) {
+    if (result.error && (partialList.length > 0 || outcome)) {
+      setNotice({ tone: "err", text: result.error });
+      return;
+    }
+    if (num(form.maxR) !== null && num(form.maxR)! < 0) {
+      setNotice({ tone: "err", text: "Max R ne može biti negativan." });
+      return;
+    }
+    if (form.outcome === "manual" && num(form.manualR) === null && result.restPct > 0) {
       setNotice({ tone: "err", text: "Za ručno zatvaranje upiši rezultat u R (npr. 1.5 ili -0.5)." });
       return;
     }
@@ -225,6 +251,8 @@ export default function BacktestForm() {
         status: outcome ? "closed" : "open",
         outcome,
         result_r: r === null ? null : roundPrice(r),
+        partials: partialList,
+        max_r: num(form.maxR),
         entry_reason: form.entryReason.trim() || null,
         tp_reason: form.tpReason.trim() || null,
         notes: form.notes.trim() || null,
@@ -405,14 +433,59 @@ export default function BacktestForm() {
             </button>
           ))}
           {form.outcome === "manual" && (
-            <input className={`${inputClass} w-32`} inputMode="decimal" value={form.manualR}
-              onChange={(e) => set({ manualR: e.target.value })} placeholder="R, npr. 1.5" />
+            <input className={`${inputClass} w-40`} inputMode="decimal" value={form.manualR}
+              onChange={(e) => set({ manualR: e.target.value })}
+              placeholder={form.partials.length ? "ostatak na R, npr. 5" : "R, npr. 1.5"} />
           )}
         </div>
+
+        <div className="mt-4 rounded-lg border border-slate-800 p-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">Partials</span>
+            <span className="text-xs text-slate-500">na kom R si zatvorio koji deo pozicije</span>
+            <button type="button" className={`${btnSecondary} ml-auto px-2 py-1 text-xs`}
+              onClick={() => set({ partials: [...form.partials, { r: "", pct: "" }] })}>+ Partial</button>
+          </div>
+          {form.partials.map((p, i) => (
+            <div key={i} className="mt-2 flex items-center gap-2 text-sm">
+              <span className="w-16 text-xs text-slate-400">Partial {i + 1}</span>
+              <input className={`${inputClass} w-24`} inputMode="decimal" value={p.r} placeholder="R"
+                onChange={(e) => set({ partials: form.partials.map((x, j) => (j === i ? { ...x, r: e.target.value } : x)) })} />
+              <span className="text-slate-500">R</span>
+              <input className={`${inputClass} w-24`} inputMode="decimal" value={p.pct} placeholder="%"
+                onChange={(e) => set({ partials: form.partials.map((x, j) => (j === i ? { ...x, pct: e.target.value } : x)) })} />
+              <span className="text-slate-500">%</span>
+              <button type="button" className="ml-1 text-slate-500 hover:text-rose-400" aria-label="Ukloni partial"
+                onClick={() => set({ partials: form.partials.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          {form.partials.length > 0 && (
+            <div className="mt-2 text-xs text-slate-400">
+              Ostatak pozicije: <b className="text-slate-200">{fmtNum(result.restPct, 2)}%</b>, zatvara se po ishodu gore
+              {result.realized !== 0 && <> · već ostvareno partialima <b className="text-slate-200">{fmtRValue(result.realized)}</b></>}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-slate-400">Max R</span>
+          <input className={`${inputClass} w-24`} inputMode="decimal" value={form.maxR} placeholder="npr. 6"
+            onChange={(e) => set({ maxR: e.target.value })} />
+          <span className="text-xs text-slate-500">koliko je trejd najdalje otišao u tvoju korist (ne ulazi u profit)</span>
+        </div>
+
         <div className="mt-3 text-sm">
-          {r === null ? <span className="text-slate-500">Rezultat se računa kad označiš ishod.</span> : (
-            <span>Rezultat: <b className={r > 0 ? "text-emerald-400" : r < 0 ? "text-rose-400" : "text-slate-300"}>{fmtRValue(r)}</b>
-              {pct !== null && <span className="text-slate-400"> = {pct > 0 ? "+" : ""}{fmtNum(pct, 2)}% naloga</span>}</span>
+          {result.error && (partialList.length > 0 || outcome) ? <span className="text-amber-300">⚠ {result.error}</span>
+            : r === null ? <span className="text-slate-500">Rezultat se računa kad označiš ishod.</span> : (
+            <div>
+              {result.parts.length > 1 && (
+                <div className="mb-1 text-xs text-slate-400">
+                  {result.parts.map((p) => `${fmtNum(p.pct, 2)}% na ${fmtNum(p.r, 2)}R = ${fmtRValue(p.contribution)}`).join("  +  ")}
+                </div>
+              )}
+              <span>Rezultat: <b className={r > 0 ? "text-emerald-400" : r < 0 ? "text-rose-400" : "text-slate-300"}>{fmtRValue(r)}</b>
+                {pct !== null && <span className="text-slate-400"> = {pct > 0 ? "+" : ""}{fmtNum(pct, 2)}% naloga</span>}</span>
+            </div>
           )}
         </div>
       </Card>

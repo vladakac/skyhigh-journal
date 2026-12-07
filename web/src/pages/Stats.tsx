@@ -60,6 +60,9 @@ export default function Stats() {
   const { visibleTrades, strategies } = useData();
   const currency = useDisplayCurrency();
   const s = useMemo(() => computeStats(visibleTrades), [visibleTrades]);
+  const maxRs = useMemo(() => visibleTrades.filter((t) => t.status === "closed" && t.max_r).map((t) => t.max_r!), [visibleTrades]);
+  const avgMaxR = maxRs.length ? maxRs.reduce((a, b) => a + b, 0) / maxRs.length : null;
+  const byPartial = useMemo(() => groupStats(visibleTrades, (t) => (t.legs ? "Sa partialom" : "Bez partiala")), [visibleTrades]);
 
   const bySymbol = useMemo(() => groupStats(visibleTrades, (t) => t.symbol), [visibleTrades]);
   const byDirection = useMemo(() => groupStats(visibleTrades, (t) => (t.type === "buy" ? "Long" : "Short")), [visibleTrades]);
@@ -97,6 +100,8 @@ export default function Stats() {
         <Kpi label="Najveći dobitak" value={fmtMoney(s.largestWin, currency)} />
         <Kpi label="Najveći gubitak" value={fmtMoney(s.largestLoss, currency)} />
         <Kpi label="Niz dobitnih / gubitnih" value={`${s.maxWinStreak} / ${s.maxLossStreak}`} />
+        <Kpi label="Prosečan max R" value={avgMaxR !== null ? `${fmtNum(avgMaxR)}R` : "–"}
+          sub={avgMaxR !== null ? `koliko trejdovi otrče · ${maxRs.length} trejd.` : "samo trejdovi koje je EA pratio dok su bili otvoreni"} />
         <Kpi label="Prosečno trajanje"
           value={s.avgDurationMin === null ? "–" : s.avgDurationMin < 60 ? `${Math.round(s.avgDurationMin)} min` : `${fmtNum(s.avgDurationMin / 60, 1)} h`} />
       </div>
@@ -107,6 +112,7 @@ export default function Stats() {
         <Card title="Po simbolu"><GroupTable rows={bySymbol} currency={currency} /></Card>
         <Card title="Long / Short"><GroupTable rows={byDirection} currency={currency} /></Card>
         <Card title="Po strategiji"><GroupTable rows={byStrategy} currency={currency} /></Card>
+        <Card title="Sa partialom / bez"><GroupTable rows={byPartial} currency={currency} /></Card>
         <Card title="Po setupu"><GroupTable rows={bySetup} currency={currency} /></Card>
         <Card title="Po tagu"><GroupTable rows={byTag} currency={currency} /></Card>
       </div>

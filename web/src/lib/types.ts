@@ -59,6 +59,10 @@ export interface Trade {
   initial_sl_manual?: boolean;
   /** rizik nije stigao od EA-a, nego je izračunat u aplikaciji iz zabeleženog SL-a */
   risk_estimated?: boolean;
+  /** delovi pozicije kad je bilo partiala (MT4 pravi novi ticket za ostatak); samo u aplikaciji */
+  legs?: Trade[];
+  /** koliko je trejd najdalje otišao u R (iz najvećeg floating plusa); samo u aplikaciji */
+  max_r?: number | null;
   commission: number;
   swap: number;
   profit: number;
@@ -131,6 +135,10 @@ export interface BacktestTrade {
   tick_size: number | null;
   rr: number | null;
   risk_pct: number | null;
+  /** partiali: na kom R je zatvoren koji % pozicije */
+  partials: { r: number; pct: number }[];
+  /** koliko je trejd najdalje otišao u R (informacija, ne ulazi u profit) */
+  max_r: number | null;
   status: "open" | "closed";
   outcome: BacktestOutcome | null;
   result_r: number | null;
@@ -203,6 +211,10 @@ export function normalizeBacktest(raw: BacktestTrade): BacktestTrade {
     rr: num(raw.rr),
     risk_pct: num(raw.risk_pct),
     result_r: num(raw.result_r),
+    partials: Array.isArray(raw.partials)
+      ? raw.partials.map((p) => ({ r: Number(p.r), pct: Number(p.pct) })).filter((p) => Number.isFinite(p.r) && p.pct > 0)
+      : [],
+    max_r: num(raw.max_r),
     tags: raw.tags ?? [],
     screenshots: raw.screenshots ?? [],
   };

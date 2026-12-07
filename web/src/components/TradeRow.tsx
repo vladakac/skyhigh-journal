@@ -16,6 +16,7 @@ export default function TradeRow({ trade, account, showAccount }: {
           <span className="font-medium">{trade.symbol}</span>
           <Badge tone={trade.type === "buy" ? "blue" : "amber"}>{trade.type.toUpperCase()}</Badge>
           <span className="text-xs text-slate-500">{fmtNum(trade.lots)} lot</span>
+          {trade.legs && <Badge tone="blue">{trade.legs.length - 1}× partial</Badge>}
           {open && <Badge tone="green">otvoren</Badge>}
           {trade.status === "missing" && <Badge>nepoznat</Badge>}
           {trade.notes && <span className="text-xs text-slate-500" title="Ima beleške">✎</span>}

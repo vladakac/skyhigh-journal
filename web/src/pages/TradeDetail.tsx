@@ -8,6 +8,7 @@ import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPrice, fmtR, fmtSigned, 
 import { Badge, Card, Empty, btnPrimary, inputClass } from "../components/ui";
 import Screenshots from "../components/Screenshots";
 import { riskFromInitialSl } from "../lib/risk";
+import { legInfo } from "../lib/positions";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -20,8 +21,9 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export default function TradeDetail() {
   const { id } = useParams();
-  const { trades, accounts, patchTrade, session } = useData();
-  const trade = trades.find((t) => String(t.id) === id);
+  const { positions, accounts, patchTrade, session } = useData();
+  // link može da vodi na bilo koji deo pozicije (MT4 ticket ostatka), prikazuje se cela pozicija
+  const trade = positions.find((t) => String(t.id) === id || t.legs?.some((l) => String(l.id) === id));
   const account = accounts.find((a) => a.id === trade?.account_id);
 
   if (!trade) {
@@ -62,6 +64,7 @@ export default function TradeDetail() {
           <Field label="Provizija / swap">{fmtMoney(trade.commission)} / {fmtMoney(trade.swap)}</Field>
           <Field label="Najveći minus (MAE)"><span className="text-rose-400">{fmtMoney(trade.min_profit, cur)}</span></Field>
           <Field label="Najveći plus (MFE)"><span className="text-emerald-400">{fmtMoney(trade.max_profit, cur)}</span></Field>
+          <Field label="Max R (koliko je otišao)">{trade.max_r ? `${fmtNum(trade.max_r)}R` : "–"}</Field>
         </div>
         {trade.comment && <div className="mt-3 text-xs text-slate-500">MT4 komentar: {trade.comment}</div>}
         {!open && (trade.initial_risk === null || trade.initial_sl_manual || trade.risk_estimated) && (
@@ -69,10 +72,62 @@ export default function TradeDetail() {
         )}
       </Card>
 
+      {trade.legs && <LegsCard trade={trade} currency={cur} />}
       <SnapshotChart trade={trade} currency={cur} />
       <JournalForm trade={trade} onSaved={patchTrade} />
       {session && <Screenshots trade={trade} userId={session.user.id} onSaved={patchTrade} />}
     </div>
+  );
+}
+
+/** Delovi pozicije (MT4 partiali): lotovi, % pozicije, na kom R je zatvoren i doprinos ukupnom R */
+function LegsCard({ trade, currency }: { trade: Trade; currency?: string | null }) {
+  const info = legInfo(trade);
+  const total = rMultiple(trade);
+  return (
+    <Card title={`Partiali (${info.length} dela)`}>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-slate-400">
+            <tr className="text-left">
+              <th className="py-1.5 font-normal"></th>
+              <th className="py-1.5 text-right font-normal">Lot</th>
+              <th className="py-1.5 text-right font-normal">% poz.</th>
+              <th className="py-1.5 text-right font-normal">Zatvoren</th>
+              <th className="py-1.5 text-right font-normal">Na R</th>
+              <th className="py-1.5 text-right font-normal">P&L</th>
+              <th className="py-1.5 text-right font-normal">Doprinos</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {info.map(({ leg, pct, exitR, contribution }, i) => (
+              <tr key={leg.id} className="border-t border-slate-800/70">
+                <td className="py-1.5 text-slate-300">
+                  {leg.status === "open" ? "Ostatak (otvoren)" : i === info.length - 1 ? "Ostatak" : `Partial ${i + 1}`}
+                  <div className="text-[11px] text-slate-500">#{leg.ticket}</div>
+                </td>
+                <td className="py-1.5 text-right">{fmtNum(leg.lots)}</td>
+                <td className="py-1.5 text-right">{fmtNum(pct, 1)}%</td>
+                <td className="py-1.5 text-right text-xs text-slate-400">
+                  {leg.status === "open" ? "–" : <>{fmtDateTime(leg.close_time)}<div>{fmtPrice(leg.close_price)}</div></>}
+                </td>
+                <td className="py-1.5 text-right">{exitR !== null ? fmtR(exitR) : "–"}</td>
+                <td className={`py-1.5 text-right ${pnlClass(leg.net_profit)}`}>{fmtSigned(leg.net_profit, currency)}</td>
+                <td className={`py-1.5 text-right font-medium ${pnlClass(contribution)}`}>{contribution !== null ? fmtR(contribution) : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 text-sm">
+        {total !== null ? (
+          <span>Ukupno: {info.filter((x) => x.contribution !== null).map((x) => fmtR(x.contribution)).join(" + ")} = <b className={pnlClass(total)}>{fmtR(total)}</b></span>
+        ) : <span className="text-slate-500">Upiši početni SL da bi se video R po delovima.</span>}
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500">
+        "Na R" je cena zatvaranja dela u odnosu na početni SL. "Doprinos" je neto P&L dela podeljen rizikom cele pozicije (uključuje proviziju i swap).
+      </p>
+    </Card>
   );
 }
 
