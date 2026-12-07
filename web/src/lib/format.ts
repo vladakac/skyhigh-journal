@@ -72,3 +72,16 @@ export function localDayKey(iso: string): string {
 
 export const pnlClass = (v: number | null | undefined) =>
   !v ? "text-slate-300" : v > 0 ? "text-emerald-400" : "text-rose-400";
+
+/** Srpska množina: 1 trejd, 2-4 trejda, 5+ trejdova (11-14 trejdova) */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+export const trejdova = (n: number) => `${n} ${plural(n, "trejd", "trejda", "trejdova")}`;
+
+/** Prvo slovo veliko, ostalo kako jeste (npr. "ponedeljak, 7. decembar" -> "Ponedeljak, 7. decembar") */
+export const capitalizeFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);

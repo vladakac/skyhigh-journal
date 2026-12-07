@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useData } from "../context/DataContext";
 import { supabase } from "../lib/supabase";
 import { computeBtStats, fmtRValue, groupBt, rCurve, type BtStats } from "../lib/backtest";
 import { sortTimeframes } from "../lib/instrument";
 import { backtestPct, OUTCOME_LABELS, type BacktestOutcome, type BacktestTrade } from "../lib/types";
-import { fmtDateTime, fmtNum, fmtPct } from "../lib/format";
+import { capitalizeFirst, fmtDateTime, fmtNum, fmtPct, localDayKey, trejdova } from "../lib/format";
 import { WEEKDAYS } from "../lib/stats";
 import { Badge, Card, Empty, Kpi, btnPrimary, btnSecondary, inputClass } from "../components/ui";
 import EquityChart from "../components/EquityChart";
@@ -32,6 +32,9 @@ function BtRow({ b, strategyName, onQuick }: {
         <div className="mt-0.5 truncate text-xs text-slate-500">
           {fmtDateTime(b.entry_time)}{strategyName ? ` · ${strategyName}` : ""}{b.entry_reason ? ` · ${b.entry_reason}` : ""}
         </div>
+        <div className="text-[11px] text-slate-600">
+          uneto {new Date(b.created_at).toLocaleTimeString("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" })}
+        </div>
       </Link>
       {b.status === "open" ? (
         <div className="flex gap-1">
@@ -48,6 +51,42 @@ function BtRow({ b, strategyName, onQuick }: {
           {pct !== null && <div className="text-xs tabular-nums text-slate-500">{pct > 0 ? "+" : ""}{fmtNum(pct, 2)}%</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Grupisanje po danu kada je trejd unet u bazu (backtestovan), najnoviji dan prvi */
+function groupByEntryDay(list: BacktestTrade[]): [string, BacktestTrade[]][] {
+  const map = new Map<string, BacktestTrade[]>();
+  for (const b of [...list].sort((a, c) => c.created_at.localeCompare(a.created_at))) {
+    const k = localDayKey(b.created_at);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k)!.push(b);
+  }
+  return [...map.entries()];
+}
+
+function DayGroup({ day, items, children }: { day: string; items: BacktestTrade[]; children: ReactNode }) {
+  const s = computeBtStats(items);
+  const today = localDayKey(new Date().toISOString());
+  const label = new Date(`${day}T12:00:00`).toLocaleDateString("sr-Latn-RS", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return (
+    <div className="mt-4 first:mt-0">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-lg bg-slate-800/50 px-2 py-1.5">
+        <span className={`text-sm font-semibold ${day === today ? "text-sky-300" : "text-slate-200"}`}>
+          {day === today ? `Danas · ${label}` : capitalizeFirst(label)}
+        </span>
+        <span className="text-xs text-slate-400">
+          {trejdova(items.length)} · {s.wins}W / {s.losses}L / {s.breakeven}BE
+          {s.open ? ` · ${s.open} otvoren(ih)` : ""}
+        </span>
+        <span className="ml-auto text-sm font-semibold tabular-nums">
+          <span className={rClass(s.totalR)}>{fmtRValue(s.totalR)}</span>
+          <span className="ml-2 text-xs font-normal text-slate-400">{s.totalPct > 0 ? "+" : ""}{fmtNum(s.totalPct, 2)}%</span>
+          {s.winRate !== null && <span className="ml-2 text-xs font-normal text-slate-400">WR {fmtPct(s.winRate, 0)}</span>}
+        </span>
+      </div>
+      {children}
     </div>
   );
 }
@@ -105,7 +144,7 @@ function GroupTable({ title, rows }: { title: string; rows: { key: string; stats
 }
 
 export default function Backtest() {
-  const { backtests, strategies, patchBacktest } = useData();
+  const { backtests, strategies, patchBacktest, ready } = useData();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "stats" ? "stats" : "list";
 
@@ -193,7 +232,7 @@ export default function Backtest() {
           <input type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} title="Do (datum ulaza)" />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <span className="text-slate-400">{filtered.length} trejdova</span>
+          <span className="text-slate-400">{trejdova(filtered.length)}</span>
           <span className={rClass(stats.totalR)}>{fmtRValue(stats.totalR)}</span>
           <span className="text-slate-400">Win rate {fmtPct(stats.winRate)}</span>
           {anyFilter && (
@@ -206,12 +245,16 @@ export default function Backtest() {
 
       {tab === "list" ? (
         <Card>
-          {backtests.length === 0 ? (
+          {!ready ? <Empty>Učitavanje...</Empty> : backtests.length === 0 ? (
             <Empty>Još nema backtest trejdova. <Link to="/backtest/new" className="text-sky-400 underline">Dodaj prvi</Link>.</Empty>
           ) : filtered.length === 0 ? <Empty>Nema trejdova za izabrane filtere.</Empty> : (
             <>
-              {filtered.slice(0, limit).map((b) => (
-                <BtRow key={b.id} b={b} strategyName={b.strategy_id ? strategyName.get(b.strategy_id) : undefined} onQuick={quickOutcome} />
+              {groupByEntryDay(filtered.slice(0, limit)).map(([day, items]) => (
+                <DayGroup key={day} day={day} items={items}>
+                  {items.map((b) => (
+                    <BtRow key={b.id} b={b} strategyName={b.strategy_id ? strategyName.get(b.strategy_id) : undefined} onQuick={quickOutcome} />
+                  ))}
+                </DayGroup>
               ))}
               {filtered.length > limit && (
                 <button className={`${btnSecondary} mt-3 w-full`} onClick={() => setLimit(limit + 100)}>

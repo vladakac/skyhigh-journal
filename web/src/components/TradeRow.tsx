@@ -28,7 +28,9 @@ export default function TradeRow({ trade, account, showAccount }: {
       </div>
       <div className="text-right">
         <div className={`font-semibold tabular-nums ${pnlClass(trade.net_profit)}`}>{fmtSigned(trade.net_profit)}</div>
-        {r !== null && <div className="text-xs text-slate-500 tabular-nums">{fmtR(r)}</div>}
+        {r !== null
+          ? <div className="text-xs text-slate-500 tabular-nums">{fmtR(r)}</div>
+          : trade.status === "closed" && <div className="text-[11px] text-amber-400/80" title="Upiši početni SL u detalju trejda">bez SL</div>}
       </div>
     </Link>
   );

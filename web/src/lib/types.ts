@@ -1,3 +1,5 @@
+import { riskFromInitialSl } from "./risk.ts";
+
 export type AccountType = "challenge" | "verification" | "funded" | "live" | "demo";
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
@@ -54,6 +56,9 @@ export interface Trade {
   tp: number | null;
   initial_sl: number | null;
   initial_risk: number | null;
+  initial_sl_manual?: boolean;
+  /** rizik nije stigao od EA-a, nego je izračunat u aplikaciji iz zabeleženog SL-a */
+  risk_estimated?: boolean;
   commission: number;
   swap: number;
   profit: number;
@@ -145,12 +150,15 @@ export const backtestPct = (b: BacktestTrade) =>
 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number(v));
 
+/** Gubitak sme da bude do 1,5× rastojanja do SL-a (proklizavanje, gap); više znači da je SL pomeren */
+const MAX_LOSS_VS_SL = 1.5;
+
 /** Ujednačava red iz baze/realtime-a (realtime ne šalje generisane kolone, a numeric ume da stigne kao string) */
 export function normalizeTrade(raw: Trade): Trade {
   const profit = num(raw.profit) ?? 0;
   const swap = num(raw.swap) ?? 0;
   const commission = num(raw.commission) ?? 0;
-  return {
+  const t: Trade = {
     ...raw,
     profit, swap, commission,
     net_profit: num(raw.net_profit) ?? profit + swap + commission,
@@ -165,7 +173,24 @@ export function normalizeTrade(raw: Trade): Trade {
     max_profit: num(raw.max_profit),
     tags: raw.tags ?? [],
     screenshots: raw.screenshots ?? [],
+    risk_estimated: false,
   };
+  // EA je zabeležio SL, ali nije mogao da izračuna rizik (npr. nije imao tick value za simbol):
+  // rizik se izvodi iz samog trejda (profit po pomeraju cene), kao kod ručnog unosa
+  if (t.initial_risk === null && t.initial_sl !== null && t.status === "closed" && (t.type === "buy" || t.type === "sell")) {
+    const r = riskFromInitialSl(t, t.initial_sl);
+    // Ako je gubitni trejd zatvoren mnogo dalje od zabeleženog SL-a, taj SL nije početni
+    // (pomeren je bliže ulazu), pa bi procena dala besmislen R (npr. -100R) -> ne procenjuj
+    const open = t.open_price ?? 0;
+    const close = t.close_price ?? 0;
+    const lost = t.type === "buy" ? close < open : close > open;
+    const slMoved = lost && Math.abs(close - open) > Math.abs(open - t.initial_sl) * MAX_LOSS_VS_SL;
+    if ("risk" in r && r.risk > 0 && !slMoved) {
+      t.initial_risk = r.risk;
+      t.risk_estimated = true;
+    }
+  }
+  return t;
 }
 
 export function normalizeBacktest(raw: BacktestTrade): BacktestTrade {

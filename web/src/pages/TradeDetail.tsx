@@ -7,6 +7,7 @@ import { rMultiple, type EquitySnapshot, type Trade } from "../lib/types";
 import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPrice, fmtR, fmtSigned, pnlClass } from "../lib/format";
 import { Badge, Card, Empty, btnPrimary, inputClass } from "../components/ui";
 import Screenshots from "../components/Screenshots";
+import { riskFromInitialSl } from "../lib/risk";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -63,11 +64,103 @@ export default function TradeDetail() {
           <Field label="Najveći plus (MFE)"><span className="text-emerald-400">{fmtMoney(trade.max_profit, cur)}</span></Field>
         </div>
         {trade.comment && <div className="mt-3 text-xs text-slate-500">MT4 komentar: {trade.comment}</div>}
+        {!open && (trade.initial_risk === null || trade.initial_sl_manual || trade.risk_estimated) && (
+          <InitialSlEditor key={trade.id} trade={trade} currency={cur} onSaved={patchTrade} />
+        )}
       </Card>
 
       <SnapshotChart trade={trade} currency={cur} />
       <JournalForm trade={trade} onSaved={patchTrade} />
       {session && <Screenshots trade={trade} userId={session.user.id} onSaved={patchTrade} />}
+    </div>
+  );
+}
+
+/** Ručni unos početnog SL-a za trejdove gde ga EA nije video; iz njega se računa rizik i R */
+function InitialSlEditor({ trade, currency, onSaved }: {
+  trade: Trade; currency?: string | null; onSaved: (t: Trade) => void;
+}) {
+  const manual = !!trade.initial_sl_manual;
+  const estimated = !!trade.risk_estimated;
+  // EA je zabeležio SL koji ne može biti početni (pomeren bliže ulazu, na BE ili u profit)
+  const recordedButInvalid = !manual && !estimated && trade.initial_sl !== null;
+  const [editing, setEditing] = useState(!manual && !estimated);
+  const [value, setValue] = useState((manual || estimated) && trade.initial_sl ? String(trade.initial_sl) : "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const sl = Number(value.replace(",", ".").trim());
+  const preview = value.trim() ? riskFromInitialSl(trade, sl) : null;
+
+  async function save() {
+    if (!preview || "error" in preview) return setError(preview && "error" in preview ? preview.error : "Upiši cenu SL-a.");
+    setBusy(true);
+    const { data, error: err } = await supabase.from("trades")
+      .update({ initial_sl: sl, initial_risk: preview.risk, initial_sl_manual: true, updated_at: new Date().toISOString() })
+      .eq("id", trade.id).select().single();
+    setBusy(false);
+    if (err) return setError(err.message.includes("permission") ? "Prvo pokreni SQL 0004 u Supabase-u." : err.message);
+    onSaved(data as Trade);
+    setEditing(false);
+    setError(null);
+  }
+
+  async function clear() {
+    // vraća SL koji je zabeležio EA (poslednji SL iz MT4 istorije), isto ono što bi EA ponovo upisao
+    const eaSl = trade.sl;
+    if (!confirm(eaSl
+      ? `Ukloniti ručno upisan početni SL? Vraća se SL koji je zabeležio EA (${fmtPrice(eaSl)}).`
+      : "Ukloniti ručno upisan početni SL? Trejd će opet biti bez R.")) return;
+    const { data, error: err } = await supabase.from("trades")
+      .update({ initial_sl: eaSl, initial_risk: null, initial_sl_manual: false, updated_at: new Date().toISOString() })
+      .eq("id", trade.id).select().single();
+    if (err) return setError(err.message);
+    onSaved(data as Trade);
+    setValue("");
+    setEditing(true);
+  }
+
+  if (!editing) {
+    return (
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm">
+        {manual
+          ? <span className="text-slate-400">Početni SL <b className="text-slate-200">{fmtPrice(trade.initial_sl)}</b> je upisan ručno</span>
+          : <span className="text-slate-400">Rizik je izračunat iz SL-a <b className="text-slate-200">{fmtPrice(trade.initial_sl)}</b> koji je zabeležio EA</span>}
+        <button className="text-xs text-sky-400 hover:underline" onClick={() => setEditing(true)}>
+          {manual ? "Izmeni" : "Drugi početni SL?"}
+        </button>
+        {manual && <button className="text-xs text-rose-400 hover:underline" onClick={clear}>Ukloni</button>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-amber-700/60 bg-amber-950/20 p-3">
+      <div className="text-sm text-amber-200">
+        {manual || estimated
+          ? "Izmena početnog SL-a"
+          : recordedButInvalid
+            ? `SL koji je zabeležio EA (${fmtPrice(trade.initial_sl)}) nije početni, jer je pomeren tokom trejda. Upiši početni SL da bi trejd imao R.`
+            : "Početni SL nije poznat, pa ovaj trejd nema R."}
+      </div>
+      <p className="mt-0.5 text-xs text-slate-400">
+        Upiši cenu na kojoj je SL stajao kad si otvorio trejd. Rizik i R se izračunaju sami.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input className={`${inputClass} max-w-40`} inputMode="decimal" value={value} autoFocus={manual}
+          onChange={(e) => { setValue(e.target.value); setError(null); }}
+          placeholder={trade.type === "buy" ? "ispod ulaza" : "iznad ulaza"} />
+        <button className={btnPrimary} disabled={busy || !value.trim()} onClick={save}>{busy ? "Čuvam..." : "Sačuvaj"}</button>
+        {(manual || estimated) && <button className="text-xs text-slate-400 hover:text-white" onClick={() => setEditing(false)}>Otkaži</button>}
+        {preview && "risk" in preview && (
+          <span className="text-sm text-slate-300">
+            Rizik {fmtMoney(preview.risk, currency)} → <b className={pnlClass(trade.net_profit)}>{fmtR(trade.net_profit / preview.risk)}</b>
+          </span>
+        )}
+      </div>
+      {(error || (preview && "error" in preview)) && (
+        <div className="mt-1 text-xs text-rose-400">{error ?? (preview && "error" in preview ? preview.error : "")}</div>
+      )}
     </div>
   );
 }

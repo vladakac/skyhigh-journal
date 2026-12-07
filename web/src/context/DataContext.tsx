@@ -12,6 +12,8 @@ interface DataState {
   accounts: Account[];
   trades: Trade[];
   loading: boolean;
+  /** prvo učitavanje podataka je završeno (do tada prazne liste ne znače "nema podataka") */
+  ready: boolean;
   error: string | null;
   selectedAccountId: string; // "all" ili id naloga
   setSelectedAccountId: (id: string) => void;
@@ -76,6 +78,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedAccountId, setSelectedState] = useState<string>(() => localStorage.getItem(SELECTED_KEY) ?? "all");
   const [strategies, setStrategies] = useState<Strategy[]>([]);
@@ -130,6 +133,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+      setReady(true);
     }
   }, [userId]);
 
@@ -192,7 +196,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [accounts, selectedAccountId, setSelectedAccountId]);
 
   const value: DataState = {
-    session, authReady, accounts, trades, loading, error,
+    session, authReady, accounts, trades, loading, ready, error,
     selectedAccountId, setSelectedAccountId, visibleAccounts, visibleTrades, reload,
     strategies, settings, backtests,
     patchStrategy: (s) => setStrategies((list) => upsertById(list, s).sort((a, b) => a.name.localeCompare(b.name))),

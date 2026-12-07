@@ -60,7 +60,10 @@ export default function Dashboard() {
         <Kpi label="Neto P&L" value={fmtSigned(stats.net, currency)} className={pnlClass(stats.net)} />
         <Kpi label="Win rate" value={fmtPct(stats.winRate)} sub={`${stats.wins}W / ${stats.losses}L`} />
         <Kpi label="Profit factor" value={stats.profitFactor === Infinity ? "∞" : fmtNum(stats.profitFactor)} />
-        <Kpi label="Prosečan R" value={fmtR(stats.avgR)} sub={stats.totalR !== null ? `ukupno ${fmtR(stats.totalR)}` : undefined} />
+        <Kpi label="Prosečan R" value={fmtR(stats.avgR)}
+          sub={stats.totalR !== null
+            ? `ukupno ${fmtR(stats.totalR)} · iz ${stats.rCount}/${stats.count} trejd.`
+            : stats.count ? "nijedan trejd nema početni SL" : undefined} />
         <Kpi label="Očekivanje / trejd" value={fmtSigned(stats.expectancy, currency)} className={pnlClass(stats.expectancy)} />
         <Kpi label="Trejdova" value={stats.count} sub={`max DD ${fmtMoney(stats.maxDrawdown, currency)}`} />
       </div>

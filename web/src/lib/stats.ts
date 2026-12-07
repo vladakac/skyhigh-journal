@@ -17,6 +17,8 @@ export interface Stats {
   maxDrawdown: number;
   avgR: number | null;
   totalR: number | null;
+  /** koliko zatvorenih trejdova ima poznat početni rizik (R) */
+  rCount: number;
   avgDurationMin: number | null;
   maxWinStreak: number;
   maxLossStreak: number;
@@ -75,6 +77,7 @@ export function computeStats(trades: Trade[]): Stats {
     maxDrawdown: maxDd,
     avgR: rCount ? rSum / rCount : null,
     totalR: rCount ? rSum : null,
+    rCount,
     avgDurationMin: durCount ? durSum / durCount : null,
     maxWinStreak, maxLossStreak,
   };

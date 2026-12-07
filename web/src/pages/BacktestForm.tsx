@@ -295,7 +295,7 @@ export default function BacktestForm() {
     if (!d) return "";
     if (d.pips !== null) return `${fmtNum(d.pips, 1)} pips`;
     if (d.ticks !== null) return `${fmtNum(d.ticks, 0)} tickova (${fmtNum(d.price, 8)})`;
-    return `${fmtNum(d.price, 8)}`;
+    return `${fmtNum(d.price, 8)} u ceni`;
   };
 
   return (
